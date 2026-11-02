@@ -47,13 +47,14 @@
         (agent-shell-anthropic-make-authentication :login t))
 
   ;; Save transcripts to ~/Documents/claude_transcripts/<date-time>.txt
+  (defun simon/agent-shell-transcript-file-path ()
+    (let* ((dir (expand-file-name "~/Documents/claude_transcripts"))
+           (filename (format-time-string "%Y-%m-%d-%H-%M-%S.txt")))
+      (unless (file-directory-p dir)
+        (make-directory dir t))
+      (expand-file-name filename dir)))
   (setq agent-shell-transcript-file-path-function
-        (lambda ()
-          (let* ((dir (expand-file-name "~/Documents/claude_transcripts"))
-                 (filename (format-time-string "%Y-%m-%d-%H-%M-%S.txt")))
-            (unless (file-directory-p dir)
-              (make-directory dir t))
-            (expand-file-name filename dir))))
+        #'simon/agent-shell-transcript-file-path)
 
   ;; Don't set environment here - we'll advise the client maker instead
   (setq agent-shell-anthropic-claude-environment nil)
@@ -73,9 +74,15 @@
     "Currently selected account name (a key in `simon/claude-accounts').")
 
   (defun simon/claude-config-dir ()
-    "Return CLAUDE_CONFIG_DIR for the currently selected account."
-    (expand-file-name
-     (or (cdr (assoc simon/claude-account simon/claude-accounts)) "~/.claude")))
+    "Return CLAUDE_CONFIG_DIR for the currently selected account.
+In a TRAMP `default-directory', `~' is expanded on the remote host (where
+the agent runs), so e.g. nobi-mac gets /Users/simon/... not /home/simon/...
+On macOS this matters beyond the path itself: the Keychain credentials entry
+is keyed by a hash of the config dir."
+    (let ((dir (or (cdr (assoc simon/claude-account simon/claude-accounts))
+                   "~/.claude")))
+      (file-local-name
+       (expand-file-name (concat (file-remote-p default-directory) dir)))))
 
   (defun simon/claude-switch-account (account)
     "Select which Anthropic subscription ACCOUNT agent-shell uses.
@@ -92,9 +99,10 @@ Affects newly started shells; existing shells keep their account."
   (defun simon/inject-direnv-environment (orig-fun &rest args)
     "Inject current buffer's process-environment into agent-shell client."
     (let ((agent-shell-anthropic-claude-environment
-           (agent-shell-make-environment-variables
-            "CLAUDE_CONFIG_DIR" (simon/claude-config-dir)
-            :inherit-env t)))
+           (with-current-buffer (or (plist-get args :buffer) (current-buffer))
+             (agent-shell-make-environment-variables
+              "CLAUDE_CONFIG_DIR" (simon/claude-config-dir)
+              :inherit-env t))))
       (apply orig-fun args)))
 
   (advice-add 'agent-shell-anthropic-make-claude-client
@@ -191,6 +199,21 @@ required by default."
 
   )
 
+
+;; Run agent-shell from TRAMP buffers (e.g. /ssh:nobi-mac:...): the agent runs
+;; on the remote host and paths are translated between TRAMP and remote-local.
+(use-package agent-shell-tramp
+  :straight (:host github :repo "junyi-hou/agent-shell-tramp")
+  :after agent-shell
+  :config
+  (agent-shell-tramp-mode 1)
+  ;; The package's transcript function falls back to agent-shell's default for
+  ;; local sessions; keep ours there and only use its local dir for remote ones.
+  (setq agent-shell-transcript-file-path-function
+        (lambda ()
+          (if (file-remote-p (agent-shell-cwd))
+              (agent-shell-tramp-transcript-file-path)
+            (simon/agent-shell-transcript-file-path)))))
 
 (use-package agent-shell-manager
   :straight (:host github :repo "jethrokuan/agent-shell-manager")

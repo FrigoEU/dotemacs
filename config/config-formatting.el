@@ -7,6 +7,10 @@
     :init
     (apheleia-global-mode +1)
     :config
+    ;; Run formatters on the TRAMP host (e.g. nobi-mac), where the project's
+    ;; toolchain lives. Default `cancel' refuses to format remote buffers.
+    (setq apheleia-remote-algorithm 'remote)
+
     (setf (alist-get 'rustfmt apheleia-formatters)
           '("rustfmt" "--quiet" "--emit" "stdout" "--edition" "2024")
           )
@@ -18,7 +22,24 @@
     ;; (add-to-list 'apheleia-mode-alist '(kotlin-ts-mode . ktlint))
 
     (add-to-list 'apheleia-mode-alist '(swift-ts-mode . swift-format))
-    (add-to-list 'apheleia-formatters '(swift-format "swift-format" (buffer-file-name)))
+    ;; Format the buffer via stdin; `filepath' (unlike `buffer-file-name') is
+    ;; made remote-local by apheleia, and lets swift-format find .swift-format.
+    ;; In TRAMP buffers, run it through a plain local `ssh HOST' instead of
+    ;; apheleia's `remote' algorithm: that one is synchronous and does several
+    ;; TRAMP round trips (2-3s freeze), while ssh reuses the ControlMaster
+    ;; connection and runs async. `xcrun' avoids depending on the remote PATH.
+    (defun simon/apheleia-remote-prefix ()
+      ;; Under the `remote' algorithm the command already runs on HOST.
+      (when-let ((host (and (not (eq apheleia-remote-algorithm 'remote))
+                            (file-remote-p default-directory 'host))))
+        (list "ssh" host "xcrun")))
+    (setf (alist-get 'swift-format apheleia-formatters)
+          '((simon/apheleia-remote-prefix)
+            "swift-format" "format" "--assume-filename" filepath "-"))
+    (add-hook 'swift-ts-mode-hook
+              (lambda ()
+                (when (file-remote-p default-directory)
+                  (setq-local apheleia-remote-algorithm 'local))))
 
     ;; Use oxfmt instead of prettier for JS/TS when available in PATH
     (setf (alist-get 'oxfmt apheleia-formatters)

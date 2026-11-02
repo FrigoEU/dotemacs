@@ -16,6 +16,20 @@
   ;; resolve, which is what breaks `less'/readline in things like `psql'
   ;; ("terminal not fully functional").
   (setq ghostel-tramp-shell-integration t)
+  ;; `login-shell' detection runs `getent passwd', which doesn't exist on macOS
+  ;; (e.g. nobi-mac), so fall back to zsh there. Linux hosts still auto-detect.
+  (setq ghostel-tramp-shells
+        '(("ssh" login-shell "/bin/zsh")
+          ("sshx" login-shell "/bin/zsh")
+          ("scp" login-shell "/bin/zsh")
+          ("docker" "/bin/sh")))
+  ;; config-tramp.el enables direct-async for nobi-mac (for agent-shell), but
+  ;; TRAMP's direct-async ssh command never passes `-t', so the remote shell
+  ;; gets no PTY: no echo, nothing shown until RET. Spawn ghostel's remote
+  ;; shells through the regular TRAMP path, which does allocate a PTY.
+  (define-advice ghostel--spawn-via-emacs (:around (fn &rest args) no-direct-async)
+    (cl-letf (((symbol-function 'tramp-direct-async-process-p) #'ignore))
+      (apply fn args)))
   ;; `auto' only enables the outbound-ssh terminfo auto-install wrapper when
   ;; `ghostel-tramp-shell-integration' is also on. Force it on so both a plain
   ;; `ssh host' from inside a ghostel buffer AND TRAMP-launched buffers probe

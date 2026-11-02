@@ -75,7 +75,7 @@
                    '(sql-mode . ("postgrestools" "lsp-proxy")))
 
       (add-to-list 'eglot-server-programs
-                   '(swift-ts-mode . swift-lsp-eglot-server-contact))
+                   '(swift-ts-mode . ("sourcekit-lsp")))
 
       (add-to-list 'eglot-server-programs
                    '(kotlin-ts-mode . ("kotlin-language-server")))
