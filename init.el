@@ -74,6 +74,7 @@
   (load (concat user-emacs-directory "config/config-auxiliary-modes.el"))
   (load (concat user-emacs-directory "config/config-agenix.el"))
   (load (concat user-emacs-directory "config/config-writemode.el"))
+  (load (concat user-emacs-directory "config/config-markdown.el"))
   ;; (load (concat user-emacs-directory "config/config-helm.el"))
   ;; (load (concat user-emacs-directory "config/config-ivy.el"))
   (load (concat user-emacs-directory "config/config-consult-vertico.el"))
