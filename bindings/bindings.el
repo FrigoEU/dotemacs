@@ -361,12 +361,12 @@ _d_ → _d_ifftastic chunk in status
 Toggle
 
 _n_ → line _n_umbers
-_m_ → _m_arkdown view
+_m_ → _m_arkdown preview (browser)
 _t_ → _t_hemes browser
 
 "
   ("n" display-line-numbers-mode)
-  ("m" simon/markdown-view-toggle)
+  ("m" grip-mode)
   ("t" consult-theme)
   )
 

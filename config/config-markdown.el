@@ -9,51 +9,32 @@
   (markdown-display-remote-images t)
   (markdown-max-image-size '(800 . 600)))
 
-;; mixed-pitch comes from Nix on Linux (configuration-shared.nix)
-(if (eq system-type 'darwin)
-    (use-package mixed-pitch :straight t :defer t)
-  (use-package mixed-pitch :defer t))
+;; Live GitHub-style preview in the browser. Pinned to go-grip, which renders
+;; locally; the `grip' backend would upload the buffer to GitHub's API.
+;; The go-grip binary comes from Nix on Linux (configuration-shared.nix)
+(use-package grip-mode
+  :straight t
+  :defer t
+  :custom
+  (grip-command 'go-grip)
+  (grip-preview-in-webkit nil)
+  :config
+  ;; KDE's focus stealing prevention keeps Chrome in the background when Emacs
+  ;; opens a tab, so raise it explicitly (kdotool comes from Nix).
+  (defun simon/grip--raise-browser (&rest _)
+    (when (executable-find "kdotool")
+      (run-at-time 0.5 nil
+                   (lambda ()
+                     (call-process "kdotool" nil 0 nil
+                                   "search" "--class" "google-chrome"
+                                   "windowactivate")))))
+  (advice-add 'grip--browse-url :after #'simon/grip--raise-browser))
 
-;; Proportional font for prose; only applied when it's installed
-(when (find-font (font-spec :family "Inter"))
-  (set-face-attribute 'variable-pitch nil :family "Inter" :height 1.1))
-
-(defun simon/markdown-view--setup ()
-  "Make the read-only markdown view pretty."
-  (setq-local markdown-hide-urls t)
-  (setq-local line-spacing 0.2)
-  ;; Bigger headings, only in this buffer
-  (face-remap-add-relative 'markdown-header-face-1 :height 1.6 :weight 'bold)
-  (face-remap-add-relative 'markdown-header-face-2 :height 1.4 :weight 'bold)
-  (face-remap-add-relative 'markdown-header-face-3 :height 1.2 :weight 'bold)
-  (face-remap-add-relative 'markdown-header-face-4 :height 1.1 :weight 'bold)
-  (display-line-numbers-mode -1)
-  (visual-line-mode 1)
-  (olivetti-mode 1)
-  (when (fboundp 'mixed-pitch-mode) (mixed-pitch-mode 1))
-  (when (display-graphic-p) (markdown-display-inline-images)))
-
-(add-hook 'markdown-view-mode-hook #'simon/markdown-view--setup)
-(add-hook 'gfm-view-mode-hook #'simon/markdown-view--setup)
-
-(defun simon/markdown-view-toggle ()
-  "Toggle between editing a markdown buffer and a pretty read-only view."
-  (interactive)
-  (pcase major-mode
-    ('markdown-view-mode (markdown-mode))
-    ('gfm-view-mode (gfm-mode))
-    ('gfm-mode (gfm-view-mode))
-    (_ (markdown-view-mode))))
-
+;; "," as markdown local leader (gfm-mode-map inherits markdown-mode-map)
 (with-eval-after-load 'evil
-  ;; Motion state: j/k etc. still work, q goes back to editing
-  (dolist (mode '(markdown-view-mode gfm-view-mode))
-    (evil-set-initial-state mode 'motion))
   (with-eval-after-load 'markdown-mode
-    (dolist (map (list markdown-view-mode-map gfm-view-mode-map))
-      (evil-define-key 'motion map
-        (kbd "q") #'simon/markdown-view-toggle
-        (kbd "TAB") #'markdown-cycle
-        (kbd "<backtab>") #'markdown-shifttab))))
+    (evil-define-key 'normal markdown-mode-map
+      (kbd ", m") #'grip-mode
+      (kbd ", v") #'grip-mode)))
 
 (provide 'config-markdown)
