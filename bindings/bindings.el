@@ -366,7 +366,7 @@ _t_ → _t_hemes browser
 
 "
   ("n" display-line-numbers-mode)
-  ("m" grip-mode)
+  ("m" simon/markdown-preview)
   ("t" consult-theme)
   )
 
