@@ -27,9 +27,13 @@
   ;; TRAMP's direct-async ssh command never passes `-t', so the remote shell
   ;; gets no PTY: no echo, nothing shown until RET. Spawn ghostel's remote
   ;; shells through the regular TRAMP path, which does allocate a PTY.
-  (define-advice ghostel--spawn-via-emacs (:around (fn &rest args) no-direct-async)
-    (cl-letf (((symbol-function 'tramp-direct-async-process-p) #'ignore))
-      (apply fn args)))
+  ;; Remote shells get TERM=xterm-256color: the pushed xterm-ghostty terminfo
+  ;; is only found via TERMINFO, which `sudo' strips, so e.g.
+  ;; `sudo -u postgres psql' failed with "unknown terminal type".
+  (define-advice ghostel--spawn-via-emacs (:around (fn program program-args &optional remote-p) no-direct-async)
+    (let ((ghostel-term (if remote-p "xterm-256color" ghostel-term)))
+      (cl-letf (((symbol-function 'tramp-direct-async-process-p) #'ignore))
+        (funcall fn program program-args remote-p))))
   ;; `auto' only enables the outbound-ssh terminfo auto-install wrapper when
   ;; `ghostel-tramp-shell-integration' is also on. Force it on so both a plain
   ;; `ssh host' from inside a ghostel buffer AND TRAMP-launched buffers probe

@@ -106,6 +106,7 @@
   (load (concat user-emacs-directory "config/config-kotlin.el"))
   (load (concat user-emacs-directory "config/config-ruby.el"))
   (load (concat user-emacs-directory "config/config-swift.el"))
+  (load (concat user-emacs-directory "config/config-roc.el"))
   (load (concat user-emacs-directory "config/config-workspaces.el"))
   ;; (load (concat user-emacs-directory "config/config-lsp-mode.el"))
   (load (concat user-emacs-directory "config/config-lsp-eglot.el"))
