@@ -11,13 +11,12 @@ _SPC_ → Search commands (M-x)
 _b_ → _b_uffers           _o_ → _o_pen             _r_ → _r_epeat          _t_ → _t_oggle
 _f_ → _f_iles             _-_ → dired            _l_ → _l_ayers          _x_ → _e_xec
 _w_ → _w_indows           _h_ → _h_elp             _e_ → _e_rrors          _a_ → _a_i
-_p_ → _p_rojects          _g_ → _g_it              _q_ → _q_uit            _m_ → _m_ail
+_p_ → _p_rojects          _g_ → _g_it                                  _m_ → _m_ail
 
 _/_ → Grep              _*_ → Grep at point    _s_ → _s_earch in file  _R_ → _R_eviewer
 "
   ("SPC" execute-extended-command)
   ("b"   /hydras/buffers/body)
-  ("q"   /hydras/quit/body)
   ("e"   /hydras/errors/body)
   ("o"   /hydras/open/body)
   ("r"   /hydras/repeat/body)
@@ -122,19 +121,6 @@ _/_ → search
   ("m" simon/mail-mu4e)
   ("/" simon/mail-search)
   )
-
-(defhydra /hydras/quit (:hint nil :exit t :idle 0.5)
-  "
-
-Quit
-
-_q_ → quit
-_r_ → restart
-
-"
-  ("q" 
-   save-buffers-kill-terminal)
-  ("r" (restart-emacs)))
 
 (defhydra /hydras/buffers (:hint nil :exit t :idle 0.5)
   "
