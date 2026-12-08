@@ -70,7 +70,7 @@
       ("company"  . "~/.claude-company"))
     "Alist of account name -> CLAUDE_CONFIG_DIR for agent-shell.")
 
-  (defvar simon/claude-account "company"
+  (defvar simon/claude-account "personal"
     "Currently selected account name (a key in `simon/claude-accounts').")
 
   (defun simon/claude-config-dir ()
@@ -161,8 +161,20 @@ required by default."
   (advice-add 'simon/omp-make-client
               :around #'simon/inject-direnv-environment-omp)
 
-  (evil-define-key 'insert agent-shell-mode-map (kbd "RET") #'newline)
-  (evil-define-key 'normal agent-shell-mode-map (kbd "RET") #'comint-send-input)
+  (defun simon/agent-shell-ret ()
+    "Accept the corfu completion if the popup is visible, else insert a newline."
+    (interactive)
+    (if (and (bound-and-true-p completion-in-region-mode)
+             (frame-live-p corfu--frame)
+             (frame-visible-p corfu--frame))
+        (corfu-insert)
+      (newline)))
+
+  ;; Bind <return> too: GUI Emacs sends <return>, and evil-collection binds it
+  ;; to `newline' in insert state, shadowing a plain RET binding.
+  (evil-define-key 'insert agent-shell-mode-map
+    (kbd "RET") #'simon/agent-shell-ret
+    (kbd "<return>") #'simon/agent-shell-ret)
   (evil-define-key 'normal agent-shell-mode-map (kbd "C-<tab>") #'agent-shell-cycle-session-mode)
   (evil-define-key 'insert agent-shell-mode-map (kbd "C-<tab>") #'agent-shell-cycle-session-mode)
   (evil-define-key 'normal agent-shell-mode-map (kbd "<tab>") #'agent-shell-next-item)
@@ -199,6 +211,79 @@ required by default."
 
   )
 
+
+;; Desktop notifications when an agent-shell needs attention: turn finished,
+;; permission prompt, or elicitation. Emacs-side so it works for every agent
+;; (Claude, Pi, omp) and for remote TRAMP sessions. Suppressed when the shell
+;; is visible in a focused frame. Clicking the notification jumps to the shell.
+(use-package notifications
+  :after agent-shell
+  :config
+  ;; Set to e.g. "/run/current-system/sw/share/sounds/freedesktop/stereo/message-new-instant.oga"
+  ;; to play a sound with notifications.
+  (defvar simon/agent-shell-notify-sound nil
+    "Sound played with agent-shell notifications, or nil for silence.")
+
+  (defvar-local simon/agent-shell--notification-id nil
+    "Id of this shell's last notification, so new ones replace it.")
+
+  (defun simon/agent-shell--attended-p (buffer)
+    "Non-nil when BUFFER is shown in a window of a focused frame."
+    (seq-some (lambda (win) (eq (frame-focus-state (window-frame win)) t))
+              (get-buffer-window-list buffer nil t)))
+
+  (defun simon/agent-shell--jump (buffer)
+    "Raise Emacs and show BUFFER."
+    (when (buffer-live-p buffer)
+      (let ((frame (selected-frame)))
+        (select-frame-set-input-focus frame)
+        (pop-to-buffer buffer))))
+
+  (defun simon/agent-shell--notify (event)
+    "Show a desktop notification for agent-shell EVENT (current buffer is the shell)."
+    (let* ((buffer (current-buffer))
+           (kind (map-elt event :event))
+           (summary (pcase kind
+                      ('turn-complete "Agent finished")
+                      ('permission-request "Agent needs permission")
+                      ('elicitation-request "Agent has a question")
+                      (_ "Agent needs attention"))))
+      (unless (or (simon/agent-shell--attended-p buffer)
+                  ;; Turn ended because we cancelled it ourselves.
+                  (equal (map-nested-elt event '(:data :stop-reason)) "cancelled"))
+        (setq simon/agent-shell--notification-id
+              (notifications-notify
+               :app-name "Emacs"
+               :title summary
+               :body (format "%s\n%s"
+                             (or (map-nested-elt (agent-shell--state) '(:session :title))
+                                 (buffer-name buffer))
+                             (abbreviate-file-name default-directory))
+               :urgency (if (eq kind 'turn-complete) 'normal 'critical)
+               :replaces-id simon/agent-shell--notification-id
+               :actions '("default" "Open")
+               :on-action (lambda (_id _key) (simon/agent-shell--jump buffer))))
+        (when (and simon/agent-shell-notify-sound
+                   (file-exists-p simon/agent-shell-notify-sound))
+          (start-process "agent-shell-notify-sound" nil
+                         "paplay" simon/agent-shell-notify-sound)))))
+
+  (defun simon/agent-shell--close-notification (&rest _)
+    "Close this shell's notification, e.g. once the user is back."
+    (when simon/agent-shell--notification-id
+      (ignore-errors (notifications-close-notification
+                      simon/agent-shell--notification-id))
+      (setq simon/agent-shell--notification-id nil)))
+
+  (defun simon/agent-shell-setup-notifications ()
+    (dolist (ev '(turn-complete permission-request elicitation-request))
+      (agent-shell-subscribe-to :shell-buffer (current-buffer) :event ev
+                                :on-event #'simon/agent-shell--notify))
+    (dolist (ev '(input-submitted permission-response clean-up))
+      (agent-shell-subscribe-to :shell-buffer (current-buffer) :event ev
+                                :on-event #'simon/agent-shell--close-notification)))
+
+  (add-hook 'agent-shell-mode-hook #'simon/agent-shell-setup-notifications))
 
 ;; Run agent-shell from TRAMP buffers (e.g. /ssh:nobi-mac:...): the agent runs
 ;; on the remote host and paths are translated between TRAMP and remote-local.

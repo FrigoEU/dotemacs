@@ -38,6 +38,8 @@
      "Send completion candidate when insude comint/eshell."
      (cond
       ((derived-mode-p 'eshell-mode) (eshell-send-input))
+      ;; agent-shell derives from comint; there RET accepts without submitting.
+      ((derived-mode-p 'agent-shell-mode) nil)
       ((derived-mode-p 'comint-mode) (comint-send-input)))))
 
   (use-package cape
