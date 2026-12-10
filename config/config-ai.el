@@ -239,6 +239,49 @@ required by default."
         (select-frame-set-input-focus frame)
         (pop-to-buffer buffer))))
 
+  ;; `notifications-notify' and `notifications-close-notification' call D-Bus
+  ;; synchronously: if the server is missing or hung (e.g. Plasma without a
+  ;; system tray, where D-Bus activation waits ~60s), Emacs freezes until the
+  ;; call times out.  So only talk to a server that is already running, and do
+  ;; it asynchronously.
+  (defun simon/agent-shell--notification-server-p ()
+    "Non-nil when a notification server currently owns its D-Bus name.
+Asks the bus daemon only, so this never triggers (slow) service activation."
+    (ignore-errors
+      (member notifications-service (dbus-list-names :session))))
+
+  (defun simon/agent-shell--notify-async (buffer title body urgency)
+    "Send a notification for shell BUFFER without blocking Emacs.
+URGENCY is 0 (low), 1 (normal) or 2 (critical).  Clicking it jumps to BUFFER."
+    (when (simon/agent-shell--notification-server-p)
+      (ignore-errors
+        (dbus-call-method-asynchronously
+         :session notifications-service notifications-path
+         notifications-interface notifications-notify-method
+         (lambda (id)
+           (when (buffer-live-p buffer)
+             (with-current-buffer buffer
+               (setq simon/agent-shell--notification-id id)))
+           ;; Register the click handler the same way `notifications-notify' does.
+           (let ((owner (dbus-get-name-owner :session notifications-service)))
+             (push (list (list :session owner id)
+                         (lambda (_id _key) (simon/agent-shell--jump buffer)))
+                   notifications-on-action-map)
+             (unless notifications-on-action-object
+               (setq notifications-on-action-object
+                     (dbus-register-signal
+                      :session nil notifications-path notifications-interface
+                      notifications-action-signal
+                      #'notifications-on-action-signal)))))
+         :string "Emacs"
+         :uint32 (or (buffer-local-value 'simon/agent-shell--notification-id buffer) 0)
+         :string ""
+         :string title
+         :string body
+         '(:array "default" "Open")
+         `(:array (:dict-entry "urgency" (:variant :byte ,urgency)))
+         :int32 -1))))
+
   (defun simon/agent-shell--notify (event)
     "Show a desktop notification for agent-shell EVENT (current buffer is the shell)."
     (let* ((buffer (current-buffer))
@@ -251,18 +294,13 @@ required by default."
       (unless (or (simon/agent-shell--attended-p buffer)
                   ;; Turn ended because we cancelled it ourselves.
                   (equal (map-nested-elt event '(:data :stop-reason)) "cancelled"))
-        (setq simon/agent-shell--notification-id
-              (notifications-notify
-               :app-name "Emacs"
-               :title summary
-               :body (format "%s\n%s"
-                             (or (map-nested-elt (agent-shell--state) '(:session :title))
-                                 (buffer-name buffer))
-                             (abbreviate-file-name default-directory))
-               :urgency (if (eq kind 'turn-complete) 'normal 'critical)
-               :replaces-id simon/agent-shell--notification-id
-               :actions '("default" "Open")
-               :on-action (lambda (_id _key) (simon/agent-shell--jump buffer))))
+        (simon/agent-shell--notify-async
+         buffer summary
+         (format "%s\n%s"
+                 (or (map-nested-elt (agent-shell--state) '(:session :title))
+                     (buffer-name buffer))
+                 (abbreviate-file-name default-directory))
+         (if (eq kind 'turn-complete) 1 2))
         (when (and simon/agent-shell-notify-sound
                    (file-exists-p simon/agent-shell-notify-sound))
           (start-process "agent-shell-notify-sound" nil
@@ -271,8 +309,12 @@ required by default."
   (defun simon/agent-shell--close-notification (&rest _)
     "Close this shell's notification, e.g. once the user is back."
     (when simon/agent-shell--notification-id
-      (ignore-errors (notifications-close-notification
-                      simon/agent-shell--notification-id))
+      (when (simon/agent-shell--notification-server-p)
+        (ignore-errors
+          (dbus-call-method-asynchronously
+           :session notifications-service notifications-path
+           notifications-interface notifications-close-notification-method
+           nil :uint32 simon/agent-shell--notification-id)))
       (setq simon/agent-shell--notification-id nil)))
 
   (defun simon/agent-shell-setup-notifications ()
